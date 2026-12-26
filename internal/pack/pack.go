@@ -41,17 +41,22 @@ func NewBatteryPack(series int, parallel int, ambientTemp float64) *BatteryPack 
 	}
 }
 
-// StepPack simulates pack discharge with optimized high-performance cell stepping
+// StepPack simulates pack discharge with concurrent Goroutines across cells
 func (p *BatteryPack) StepPack(totalPackCurrent float64, dt float64) PackStatus {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	cellCurrent := totalPackCurrent / float64(p.ParallelCount)
 
-	// High-performance cache-friendly zero-allocation cell evaluation
+	var wg sync.WaitGroup
 	for _, c := range p.Cells {
-		c.Step(cellCurrent, dt)
+		wg.Add(1)
+		go func(target *cell.BatteryCell) {
+			defer wg.Done()
+			target.Step(cellCurrent, dt)
+		}(c)
 	}
+	wg.Wait()
 
 	// Compute aggregate metrics
 	totalV := 0.0
